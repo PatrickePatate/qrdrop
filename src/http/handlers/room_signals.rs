@@ -31,7 +31,10 @@ pub async fn store(
     input: ValidRequest<NewSignal>,
 ) -> laravel::Result<Json<serde_json::Value>> {
     let (input, request) = input.into_parts();
-    let signal = Signal { sdp: input.sdp, ip: reachable_lan_ip(request.ip()).map(|ip| ip.to_string()) };
+    let signal = Signal {
+        sdp: input.sdp,
+        ip: reachable_lan_ip(request.ip()).map(|ip| ip.to_string()),
+    };
 
     let is_stored = cache::add(&key(&room, &kind)?, signal, 10.minutes()).await?;
     laravel::abort_unless(is_stored, 409)?;

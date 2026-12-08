@@ -24,8 +24,14 @@ mod tests {
 
     #[test]
     fn only_private_addresses_are_shared() {
-        assert_eq!(reachable_lan_ip("192.168.1.20".parse().unwrap()), Some("192.168.1.20".parse().unwrap()));
-        assert_eq!(reachable_lan_ip("::ffff:10.0.0.4".parse().unwrap()), Some("10.0.0.4".parse().unwrap()));
+        assert_eq!(
+            reachable_lan_ip("192.168.1.20".parse().unwrap()),
+            Some("192.168.1.20".parse().unwrap())
+        );
+        assert_eq!(
+            reachable_lan_ip("::ffff:10.0.0.4".parse().unwrap()),
+            Some("10.0.0.4".parse().unwrap())
+        );
         assert_eq!(reachable_lan_ip("203.0.113.5".parse().unwrap()), None);
         assert_eq!(reachable_lan_ip("2001:db8::1".parse().unwrap()), None);
     }
