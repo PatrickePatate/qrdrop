@@ -11,7 +11,7 @@ pub fn lan_ip() -> Option<IpAddr> {
 /// The address a peer on the same network can reach this client at, if any.
 pub fn reachable_lan_ip(client: IpAddr) -> Option<IpAddr> {
     match client {
-        IpAddr::V4(ip) if ip.is_loopback() => lan_ip(),
+        IpAddr::V4(ip) if ip.is_loopback() => lan_ip().filter(|ip| matches!(ip, IpAddr::V4(v4) if v4.is_private())),
         IpAddr::V4(ip) if ip.is_private() => Some(client),
         IpAddr::V6(ip) => ip.to_ipv4_mapped().and_then(|v4| reachable_lan_ip(IpAddr::V4(v4))),
         _ => None,
