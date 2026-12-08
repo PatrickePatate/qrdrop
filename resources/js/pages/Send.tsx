@@ -1,61 +1,40 @@
 import { Head } from '@inertiajs/react';
 import QRCode from 'qrcode';
-import { useEffect, useRef, useState } from 'react';
-import { PillButton, ProgressDots, Row, Rows, Shell } from '../components/Shell';
-import {
-    connection,
-    formatBytes,
-    localDescription,
-    newRoomId,
-    putSignal,
-    sendFile,
-    waitForSignal,
-    type Progress,
-} from '../lib/peer';
+import { useEffect, useState } from 'react';
+import { PillButton, Row, Rows, Shell } from '../components/Shell';
+import { Transfer } from '../components/Transfer';
+import { connection, copyText, localDescription, newRoomId, putSignal, waitForSignal } from '../lib/peer';
 
-type State = 'pairing' | 'connected' | 'error';
+type Link = { pc: RTCPeerConnection; channel: RTCDataChannel };
 
-export default function Send() {
-    const [link, setLink] = useState('');
+export default function Send({ iceServers, lanIp }: { iceServers: RTCIceServer[]; lanIp: string | null }) {
+    const [room] = useState(newRoomId);
     const [qr, setQr] = useState('');
-    const [state, setState] = useState<State>('pairing');
+    const [link, setLink] = useState<Link | null>(null);
     const [error, setError] = useState('');
-    const [files, setFiles] = useState<File[]>([]);
-    const [progress, setProgress] = useState<Progress | null>(null);
-    const [sending, setSending] = useState(false);
-    const [sentCount, setSentCount] = useState(0);
-    const channel = useRef<RTCDataChannel | null>(null);
+    const [copied, setCopied] = useState('');
+    const [activity, setActivity] = useState(0);
+    const url = `${shareableOrigin(lanIp)}/r/${room}`;
 
     useEffect(() => {
         const abort = new AbortController();
-        const pc = connection();
-        const dc = pc.createDataChannel('files', { ordered: true });
-        const room = newRoomId();
-        const url = `${location.origin}/r/${room}`;
+        const pc = connection(iceServers);
+        const channel = pc.createDataChannel('files', { ordered: true });
 
-        dc.onopen = () => {
-            channel.current = dc;
-            setState('connected');
-        };
-        dc.onclose = () => setState('error');
+        channel.onopen = () => setLink({ pc, channel });
+        channel.onclose = () => setError('The other device disconnected.');
         pc.onconnectionstatechange = () => {
-            if (pc.connectionState === 'failed') {
-                setError('Connection failed. The devices may be on networks that block peer-to-peer traffic.');
-                setState('error');
-            }
+            if (pc.connectionState === 'failed')
+                setError(
+                    'Connection failed. The devices may be on networks that block peer-to-peer traffic: set TURN_URL to use a relay.',
+                );
         };
 
         (async () => {
-            setLink(url);
             setQr(await QRCode.toDataURL(url, { margin: 1, width: 512, color: { dark: '#0f172a', light: '#ffffff' } }));
             await putSignal(room, 'offer', await localDescription(pc, await pc.createOffer()));
-            const answer = await waitForSignal(room, 'answer', abort.signal);
-            await pc.setRemoteDescription({ type: 'answer', sdp: answer });
-        })().catch((e) => {
-            if (e.name === 'AbortError') return;
-            setError(e.message);
-            setState('error');
-        });
+            await pc.setRemoteDescription({ type: 'answer', sdp: await waitForSignal(room, 'answer', abort.signal) });
+        })().catch((e) => e.name !== 'AbortError' && setError(e.message));
 
         return () => {
             abort.abort();
@@ -63,30 +42,39 @@ export default function Send() {
         };
     }, []);
 
-    async function send() {
-        if (!channel.current) return;
-        setSending(true);
+    async function copy() {
         try {
-            for (const file of files) await sendFile(channel.current, file, setProgress);
-            setFiles([]);
-            setSentCount((n) => n + 1);
-        } finally {
-            setSending(false);
+            await copyText(url);
+            setCopied('Copied');
+        } catch {
+            setCopied('Copy failed: select the link above');
         }
+        setTimeout(() => setCopied(''), 2000);
     }
 
-    const room = link.split('/').pop() ?? '';
+    const tone = error ? 'error' : link ? 'ok' : 'wait';
 
     return (
         <Shell
             mode="Send"
-            tone={state === 'pairing' ? 'wait' : state === 'connected' ? 'ok' : 'error'}
-            tag={state === 'pairing' ? 'Awaiting peer' : state === 'connected' ? 'Linked' : 'Signal lost'}
-            pulse={`${state}:${sentCount}`}
+            tone={tone}
+            tag={{ wait: 'Awaiting peer', ok: 'Linked', error: 'Signal lost' }[tone]}
+            pulse={`${tone}:${activity}`}
         >
             <Head title="Send" />
 
-            {state === 'pairing' && (
+            {error && <p className="text-[#ff3b3b]">{error}</p>}
+            {link && (
+                <Transfer
+                    pc={link.pc}
+                    channel={link.channel}
+                    room={room}
+                    onActivity={() => setActivity((n) => n + 1)}
+                />
+            )}
+            {error ? (
+                <PillButton onClick={() => location.reload()}>Start over</PillButton>
+            ) : link ? null : (
                 <>
                     <div className="mx-auto aspect-square w-56 rounded-2xl bg-white p-3">
                         {qr ? (
@@ -99,58 +87,23 @@ export default function Send() {
                             <div className="size-full animate-pulse rounded-xl bg-zinc-200" />
                         )}
                     </div>
-                    <p className="text-center text-zinc-500">Scan with the receiving device's camera</p>
+                    <p className="text-center text-zinc-500">Scan with the other device's camera</p>
                     <Rows>
-                        <Row label="Room">{room.slice(0, 8).toUpperCase() || '…'}</Row>
-                        <Row label="Route">Direct · no upload</Row>
+                        <Row label="Room">{room.slice(0, 8).toUpperCase()}</Row>
+                        <Row label="Link">
+                            <span className="select-all">{url.replace(/^https?:\/\//, '')}</span>
+                        </Row>
                     </Rows>
-                    {link && (
-                        <PillButton onClick={() => navigator.clipboard.writeText(link)}>Copy link instead</PillButton>
-                    )}
-                </>
-            )}
-
-            {state === 'connected' && (
-                <>
-                    <label className="flex cursor-pointer flex-col items-center gap-1 rounded-2xl border border-dashed border-white/15 px-6 py-8 text-center focus-within:border-white/60 hover:border-white/30">
-                        <span className="font-sans text-4xl font-medium tracking-tight text-zinc-100 tabular-nums">
-                            {String(files.length).padStart(2, '0')}
-                        </span>
-                        <span className="uppercase">{files.length ? 'Files ready' : 'Choose files'}</span>
-                        <input
-                            type="file"
-                            multiple
-                            className="sr-only"
-                            disabled={sending}
-                            onChange={(e) => setFiles([...(e.target.files ?? [])])}
-                        />
-                    </label>
-                    {files.length > 0 && (
-                        <Rows>
-                            {files.map((f) => (
-                                <Row key={f.name} label={formatBytes(f.size)}>
-                                    {f.name}
-                                </Row>
-                            ))}
-                        </Rows>
-                    )}
-                    {progress && <ProgressDots label={progress.name} done={progress.done} size={progress.size} />}
-                    <PillButton disabled={!files.length || sending} onClick={send}>
-                        {sending
-                            ? 'Sending…'
-                            : files.length
-                              ? `Send ${files.length} file${files.length > 1 ? 's' : ''}`
-                              : 'Send'}
-                    </PillButton>
-                </>
-            )}
-
-            {state === 'error' && (
-                <>
-                    <p className="text-zinc-300">{error || 'The other device disconnected.'}</p>
-                    <PillButton onClick={() => location.reload()}>Start over</PillButton>
+                    <PillButton onClick={copy}>{copied || 'Copy link instead'}</PillButton>
                 </>
             )}
         </Shell>
     );
+}
+
+function shareableOrigin(lanIp: string | null): string {
+    const isLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+    return isLoopback && lanIp
+        ? `${location.protocol}//${lanIp}${location.port ? `:${location.port}` : ''}`
+        : location.origin;
 }

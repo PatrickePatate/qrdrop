@@ -70,14 +70,26 @@ export function PillButton({ children, ...props }: React.ButtonHTMLAttributes<HT
         <button
             type="button"
             {...props}
-            className="rounded-full bg-white px-4 py-2.5 font-sans text-sm font-medium text-black transition hover:bg-zinc-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-30"
+            className="cursor-pointer rounded-full bg-white px-4 py-2.5 font-sans text-sm font-medium text-black transition hover:-translate-y-px hover:bg-zinc-200 hover:shadow-[0_6px_24px_-6px_rgba(255,255,255,0.45)] active:translate-y-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:translate-y-0 disabled:hover:bg-white disabled:hover:shadow-none"
         >
             {children}
         </button>
     );
 }
 
-export function ProgressDots({ label, done, size }: { label: string; done: number; size: number }) {
+export function ProgressDots({
+    label,
+    detail = '',
+    done,
+    size,
+    color,
+}: {
+    label: string;
+    detail?: string;
+    done: number;
+    size: number;
+    color: string;
+}) {
     const value = size ? done / size : 1;
     const count = 32;
     return (
@@ -90,14 +102,17 @@ export function ProgressDots({ label, done, size }: { label: string; done: numbe
         >
             <div className="flex justify-between uppercase">
                 <span className="truncate pr-4 text-zinc-300 normal-case">{label}</span>
-                <span className="text-zinc-300 tabular-nums">{Math.round(value * 100)}%</span>
+                <span className="shrink-0 text-zinc-500 tabular-nums">
+                    {detail && `${detail} · `}
+                    <span className="text-zinc-300">{Math.round(value * 100)}%</span>
+                </span>
             </div>
             <div className="mt-1.5 flex gap-[3px]">
                 {Array.from({ length: count }, (_, i) => (
                     <span
                         key={i}
                         className="h-3 flex-1 rounded-[1px]"
-                        style={{ background: i / count < value ? '#818cf8' : 'rgb(255 255 255 / 0.06)' }}
+                        style={{ background: i / count < value ? color : 'rgb(255 255 255 / 0.06)' }}
                     />
                 ))}
             </div>
