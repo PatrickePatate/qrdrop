@@ -1,34 +1,46 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# QRDrop
 
-## About Laravel
+Send files between two devices by scanning a QR code. Files travel directly from browser to browser over WebRTC; the
+Laravel for Rust app only relays the few-kilobyte connection handshake, and each handshake can be read once.
 
-Laravel for Rust is a full-stack web framework built for ambitious applications. We believe building software should be a productive, rewarding experience from day one. Laravel gives you everything you need out of the box by handling the foundational pieces of modern web development, such as:
+After pairing, both screens show 5 emojis built from both devices' encryption certificates. Comparing them catches
+anyone (including this server) sitting in the middle. Dropped connections reconnect on their own and interrupted files
+resume from the last byte received.
 
-- [Simple, fast routing engine](https://laravel.com/rust/docs/routing).
-- Modern frontends in React or Vue with [Inertia](https://laravel.com/rust/docs/inertia).
-- Expressive [request validation](https://laravel.com/rust/docs/validation).
-- Multiple back-ends for [session](https://laravel.com/rust/docs/session) and [cache](https://laravel.com/rust/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/rust/docs/models).
-- Database agnostic [schema migrations](https://laravel.com/rust/docs/migrations).
-- [Robust background job processing](https://laravel.com/rust/docs/queues).
-- [Concurrent task management](https://laravel.com/rust/docs/tasks).
-- [Durable, fault-tolerant workflows](https://laravel.com/rust/docs/workflows).
-- [Real-time event broadcasting](https://laravel.com/rust/docs/broadcasting).
+## Run it
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+```sh
+npm install
+laravel migrate
+npm run tls:cert   # once, and again whenever this computer's LAN IP changes
+npm run build
+cargo run          # app on http://127.0.0.1:8000
+npm run serve:https  # LAN entry point on https://<lan-ip>:8443
+```
 
-## Learning Laravel
+`npm run dev` starts the app, queue, Vite and the HTTPS proxy together. Set `APP_URL` in `.env` to
+`https://<lan-ip>:8443` so the QR code points phones at the HTTPS address. Open port 8443 in your firewall if needed.
 
-Laravel for Rust has extensive and thorough [documentation](https://laravel.com/rust/docs), making it a breeze to get started with the framework. If you're new to Laravel for Rust, start with the [installation guide](https://laravel.com/rust/docs/installation).
+## Trusting the certificate on a phone (once)
 
-## Code of Conduct
+The certificate comes from this computer's own [mkcert](https://github.com/FiloSottile/mkcert) authority, so phones need
+to trust it. `npm run tls:cert` copies its public certificate to `storage/app/tls/qrdrop-local-ca.pem`; send that file to
+the phone (QRDrop itself works: accept the browser warning once), then:
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+- **Android**: Settings → Security → Encryption & credentials → Install a certificate → CA certificate.
+- **iOS**: open the file to download the profile, install it in Settings → General → VPN & Device Management, then turn
+  it on in Settings → General → About → Certificate Trust Settings.
 
-## Security Vulnerabilities
+Only install it on your own devices: anyone with this computer's mkcert key could then impersonate any website to them.
 
-Please review [our security policy](https://github.com/laravel/rust/security/policy) on how to report security vulnerabilities.
+## Other networks
 
-## License
+Devices on networks that block peer-to-peer traffic need a TURN relay: set `TURN_URL`, `TURN_USERNAME` and
+`TURN_CREDENTIAL` in `.env`.
 
-Laravel for Rust is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+## Tests
+
+```sh
+cargo test
+npm test
+```

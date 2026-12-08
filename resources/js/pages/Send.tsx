@@ -8,12 +8,20 @@ import { Verify } from '../components/Verify';
 import { copyText, newRoomId } from '../lib/peer';
 import { useSession } from '../lib/useSession';
 
-export default function Send({ iceServers, lanIp }: { iceServers: RTCIceServer[]; lanIp: string | null }) {
+export default function Send({
+    iceServers,
+    lanIp,
+    appUrl,
+}: {
+    iceServers: RTCIceServer[];
+    lanIp: string | null;
+    appUrl: string;
+}) {
     const [room] = useState(newRoomId);
     const [state, session] = useSession('offerer', room, iceServers);
     const [qr, setQr] = useState('');
     const [copied, setCopied] = useState('');
-    const url = `${shareableOrigin(lanIp)}/r/${room}`;
+    const url = `${shareableOrigin(appUrl, lanIp)}/r/${room}`;
 
     useEffect(() => {
         void QRCode.toDataURL(url, { margin: 1, width: 512, color: { dark: '#0f172a', light: '#ffffff' } }).then(setQr);
@@ -68,9 +76,14 @@ export default function Send({ iceServers, lanIp }: { iceServers: RTCIceServer[]
     );
 }
 
-function shareableOrigin(lanIp: string | null): string {
-    const isLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-    return isLoopback && lanIp
-        ? `${location.protocol}//${lanIp}${location.port ? `:${location.port}` : ''}`
-        : location.origin;
+const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
+
+/** Phones can't reach this computer's loopback address, so a QR made from one points at the LAN instead... */
+function shareableOrigin(appUrl: string, lanIp: string | null): string {
+    if (!LOOPBACK.includes(location.hostname)) return location.origin;
+
+    const configured = URL.canParse(appUrl) ? new URL(appUrl) : null;
+    if (configured && !LOOPBACK.includes(configured.hostname)) return configured.origin;
+
+    return lanIp ? `${location.protocol}//${lanIp}${location.port ? `:${location.port}` : ''}` : location.origin;
 }

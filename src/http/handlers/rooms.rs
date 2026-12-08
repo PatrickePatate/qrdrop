@@ -6,7 +6,9 @@ use crate::config::services::Turn;
 use crate::support::network::lan_ip;
 
 pub async fn create() -> Page {
-    inertia::render("Send", props! { iceServers => ice_servers(), lanIp => lan_ip().map(|ip| ip.to_string()) })
+    let app_url = laravel::config().app.url.clone();
+
+    inertia::render("Send", props! { iceServers => ice_servers(), lanIp => lan_ip().map(|ip| ip.to_string()), appUrl => app_url })
 }
 
 pub async fn show(Params(room): Params<String>) -> Page {

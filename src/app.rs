@@ -25,6 +25,7 @@ pub fn configure() -> ApplicationBuilder {
         .with_middleware(|middleware, _| {
             // WebRTC session descriptions must keep their trailing CRLF...
             middleware.replace(TrimStrings::except(["sdp"]));
+            middleware.trust_proxies(["127.0.0.1"]);
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
                     .append(example_middleware);
