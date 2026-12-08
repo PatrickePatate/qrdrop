@@ -1,7 +1,7 @@
 import { Head } from '@inertiajs/react';
 import QRCode from 'qrcode';
 import { useEffect, useRef, useState } from 'react';
-import { ProgressBar, Shell, Status } from '../components/Shell';
+import { PillButton, ProgressDots, Row, Rows, Shell } from '../components/Shell';
 import {
     connection,
     formatBytes,
@@ -23,6 +23,7 @@ export default function Send() {
     const [files, setFiles] = useState<File[]>([]);
     const [progress, setProgress] = useState<Progress | null>(null);
     const [sending, setSending] = useState(false);
+    const [sentCount, setSentCount] = useState(0);
     const channel = useRef<RTCDataChannel | null>(null);
 
     useEffect(() => {
@@ -68,50 +69,54 @@ export default function Send() {
         try {
             for (const file of files) await sendFile(channel.current, file, setProgress);
             setFiles([]);
+            setSentCount((n) => n + 1);
         } finally {
             setSending(false);
         }
     }
 
+    const room = link.split('/').pop() ?? '';
+
     return (
         <Shell
-            title="Send files"
-            subtitle="Scan the code with the receiving device's camera. Files go straight from this device to theirs."
+            mode="Send"
+            tone={state === 'pairing' ? 'wait' : state === 'connected' ? 'ok' : 'error'}
+            tag={state === 'pairing' ? 'Awaiting peer' : state === 'connected' ? 'Linked' : 'Signal lost'}
+            pulse={`${state}:${sentCount}`}
         >
             <Head title="Send" />
 
             {state === 'pairing' && (
                 <>
-                    <div className="relative mx-auto aspect-square w-64 rounded-2xl bg-white p-3 shadow-[0_0_60px_-10px] shadow-indigo-500/60">
+                    <div className="mx-auto aspect-square w-56 rounded-2xl bg-white p-3">
                         {qr ? (
-                            <img src={qr} alt="QR code to pair the receiving device" className="size-full" />
+                            <img
+                                src={qr}
+                                alt="QR code to pair the receiving device"
+                                className="size-full [image-rendering:pixelated]"
+                            />
                         ) : (
-                            <div className="size-full animate-pulse rounded-xl bg-slate-200" />
+                            <div className="size-full animate-pulse rounded-xl bg-zinc-200" />
                         )}
                     </div>
-                    <Status tone="wait">Waiting for the other device to scan…</Status>
+                    <p className="text-center text-zinc-500">Scan with the receiving device's camera</p>
+                    <Rows>
+                        <Row label="Room">{room.slice(0, 8).toUpperCase() || '…'}</Row>
+                        <Row label="Route">Direct · no upload</Row>
+                    </Rows>
                     {link && (
-                        <button
-                            type="button"
-                            onClick={() => navigator.clipboard.writeText(link)}
-                            className="truncate rounded-xl border border-white/10 px-3 py-2 text-left text-xs text-slate-400 hover:bg-white/5"
-                        >
-                            Copy link instead: {link}
-                        </button>
+                        <PillButton onClick={() => navigator.clipboard.writeText(link)}>Copy link instead</PillButton>
                     )}
                 </>
             )}
 
             {state === 'connected' && (
                 <>
-                    <Status tone="ok">Connected peer-to-peer</Status>
-                    <label className="flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-white/15 px-6 py-10 text-center hover:border-indigo-400/60 focus-within:border-indigo-400">
-                        <span className="font-medium">Choose files</span>
-                        <span className="text-xs text-slate-400">
-                            {files.length
-                                ? files.map((f) => `${f.name} (${formatBytes(f.size)})`).join(', ')
-                                : 'Any type, any size'}
+                    <label className="flex cursor-pointer flex-col items-center gap-1 rounded-2xl border border-dashed border-white/15 px-6 py-8 text-center focus-within:border-white/60 hover:border-white/30">
+                        <span className="font-sans text-4xl font-medium tracking-tight text-zinc-100 tabular-nums">
+                            {String(files.length).padStart(2, '0')}
                         </span>
+                        <span className="uppercase">{files.length ? 'Files ready' : 'Choose files'}</span>
                         <input
                             type="file"
                             multiple
@@ -120,28 +125,30 @@ export default function Send() {
                             onChange={(e) => setFiles([...(e.target.files ?? [])])}
                         />
                     </label>
-                    {progress && <ProgressBar label={progress.name} done={progress.done} size={progress.size} />}
-                    <button
-                        type="button"
-                        disabled={!files.length || sending}
-                        onClick={send}
-                        className="rounded-xl bg-indigo-500 px-4 py-3 font-medium hover:bg-indigo-400 disabled:opacity-40"
-                    >
-                        {sending ? 'Sending…' : 'Send'}
-                    </button>
+                    {files.length > 0 && (
+                        <Rows>
+                            {files.map((f) => (
+                                <Row key={f.name} label={formatBytes(f.size)}>
+                                    {f.name}
+                                </Row>
+                            ))}
+                        </Rows>
+                    )}
+                    {progress && <ProgressDots label={progress.name} done={progress.done} size={progress.size} />}
+                    <PillButton disabled={!files.length || sending} onClick={send}>
+                        {sending
+                            ? 'Sending…'
+                            : files.length
+                              ? `Send ${files.length} file${files.length > 1 ? 's' : ''}`
+                              : 'Send'}
+                    </PillButton>
                 </>
             )}
 
             {state === 'error' && (
                 <>
-                    <Status tone="error">{error || 'The other device disconnected.'}</Status>
-                    <button
-                        type="button"
-                        onClick={() => location.reload()}
-                        className="rounded-xl bg-white/10 px-4 py-3 font-medium hover:bg-white/15"
-                    >
-                        Start over
-                    </button>
+                    <p className="text-zinc-300">{error || 'The other device disconnected.'}</p>
+                    <PillButton onClick={() => location.reload()}>Start over</PillButton>
                 </>
             )}
         </Shell>

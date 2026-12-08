@@ -1,6 +1,6 @@
 import { Head } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
-import { ProgressBar, Shell, Status } from '../components/Shell';
+import { ProgressDots, Row, Rows, Shell } from '../components/Shell';
 import {
     connection,
     formatBytes,
@@ -48,17 +48,34 @@ export default function Receive({ room }: { room: string }) {
         };
     }, [room]);
 
+    const incoming = progress && progress.done < progress.size;
+
     return (
-        <Shell title="Receive files" subtitle="Keep this page open. Files arrive directly from the sender's device.">
+        <Shell
+            mode="Receive"
+            tone={state === 'pairing' ? 'wait' : state === 'connected' ? 'ok' : 'error'}
+            tag={state === 'pairing' ? 'Linking' : state === 'connected' ? 'Linked' : 'Signal lost'}
+            pulse={`${state}:${received.length}`}
+        >
             <Head title="Receive" />
 
-            {state === 'pairing' && <Status tone="wait">Connecting to the sender…</Status>}
-            {state === 'connected' && <Status tone="ok">Connected. Waiting for files…</Status>}
-            {state === 'error' && <Status tone="error">{error || 'The sender disconnected.'}</Status>}
+            <div className="py-4 text-center">
+                <div className="font-sans text-5xl font-medium tracking-tight text-zinc-100 tabular-nums">
+                    {String(received.length).padStart(2, '0')}
+                </div>
+                <div className="mt-1 uppercase">
+                    {state === 'pairing' && 'Connecting to sender…'}
+                    {state === 'connected' && (incoming ? 'Receiving…' : 'Files received · waiting for more')}
+                    {state === 'error' && (error || 'The sender disconnected')}
+                </div>
+            </div>
 
-            {progress && progress.done < progress.size && (
-                <ProgressBar label={progress.name} done={progress.done} size={progress.size} />
-            )}
+            <Rows>
+                <Row label="Room">{room.slice(0, 8).toUpperCase()}</Row>
+                <Row label="Route">Direct · no upload</Row>
+            </Rows>
+
+            {incoming && <ProgressDots label={progress.name} done={progress.done} size={progress.size} />}
 
             {received.length > 0 && (
                 <ul className="flex flex-col gap-2">
@@ -67,10 +84,10 @@ export default function Receive({ room }: { room: string }) {
                             <a
                                 href={file.url}
                                 download={file.name}
-                                className="flex items-center justify-between gap-4 rounded-xl bg-white/10 px-4 py-3 hover:bg-white/15"
+                                className="flex items-center justify-between gap-4 rounded-full bg-white px-4 py-2.5 font-sans text-sm text-black hover:bg-zinc-200"
                             >
-                                <span className="truncate">{file.name}</span>
-                                <span className="shrink-0 text-xs text-slate-400">{formatBytes(file.size)} · Save</span>
+                                <span className="truncate font-medium">{file.name}</span>
+                                <span className="shrink-0 text-xs text-zinc-500">{formatBytes(file.size)} · Save</span>
                             </a>
                         </li>
                     ))}

@@ -1,49 +1,106 @@
 import type { ReactNode } from 'react';
+import { DitherWave } from './DitherWave';
 
-export function Shell({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
+type Tone = 'wait' | 'ok' | 'error';
+
+export function Shell({
+    mode,
+    tag,
+    tone,
+    pulse,
+    children,
+}: {
+    mode: string;
+    tag: string;
+    tone: Tone;
+    pulse: unknown;
+    children: ReactNode;
+}) {
     return (
-        <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 px-4 py-10 text-slate-100">
-            <main className="w-full max-w-md rounded-3xl border border-white/10 bg-white/5 p-8 shadow-2xl backdrop-blur">
-                <p className="text-xs font-semibold tracking-[0.3em] text-indigo-300 uppercase">QRDrop</p>
-                <h1 className="mt-2 text-2xl font-semibold">{title}</h1>
-                <p className="mt-1 text-sm text-slate-400">{subtitle}</p>
-                <div className="mt-8 flex flex-col gap-6">{children}</div>
+        <div className="dot-grid relative flex min-h-dvh items-center justify-center overflow-hidden bg-[#07080a] px-4 py-10 font-mono text-[11px] text-zinc-400">
+            <div className="scanlines pointer-events-none absolute inset-0" />
+            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_55%,rgba(0,0,0,0.75))]" />
+
+            <main className="relative w-full max-w-sm overflow-hidden rounded-[28px] border border-white/[0.07] bg-[#141518] p-5 shadow-[0_10px_40px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.04)]">
+                <header className="flex items-start justify-between">
+                    <div className="leading-tight tracking-wide text-zinc-500 uppercase">
+                        <div className="text-zinc-200">QRDrop / {mode}</div>
+                        <div>Peer-to-peer · WebRTC</div>
+                    </div>
+                    <Tag tone={tone}>{tag}</Tag>
+                </header>
+
+                <div className="hatch my-4 h-2 text-zinc-800" />
+
+                <div className="flex flex-col gap-4">{children}</div>
+
+                <DitherWave trigger={pulse} />
             </main>
         </div>
     );
 }
 
-export function ProgressBar({ label, done, size }: { label: string; done: number; size: number }) {
-    const percent = size ? Math.round((done / size) * 100) : 100;
+function Tag({ tone, children }: { tone: Tone; children: ReactNode }) {
+    const color = { wait: 'bg-[#ff9f1c] animate-pulse', ok: 'bg-[#3ddc84]', error: 'bg-[#ff3b3b]' }[tone];
     return (
-        <div
-            className="flex flex-col gap-2"
-            role="progressbar"
-            aria-valuenow={percent}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-label={label}
+        <span
+            aria-live="polite"
+            className={`rounded-sm px-1.5 text-[9px] font-bold tracking-widest text-black uppercase ${color}`}
         >
-            <div className="flex justify-between text-sm">
-                <span className="truncate pr-4">{label}</span>
-                <span className="text-slate-400 tabular-nums">{percent}%</span>
-            </div>
-            <div className="h-2 overflow-hidden rounded-full bg-white/10">
-                <div
-                    className="h-full rounded-full bg-indigo-400 transition-[width]"
-                    style={{ width: `${percent}%` }}
-                />
-            </div>
+            {children}
+        </span>
+    );
+}
+
+export function Rows({ children }: { children: ReactNode }) {
+    return <dl className="divide-y divide-white/[0.05] rounded-2xl bg-white/[0.04] px-4">{children}</dl>;
+}
+
+export function Row({ label, children }: { label: string; children: ReactNode }) {
+    return (
+        <div className="flex items-center justify-between gap-4 py-2.5">
+            <dt className="text-zinc-500 uppercase">{label}</dt>
+            <dd className="min-w-0 truncate font-sans text-[13px] text-zinc-100">{children}</dd>
         </div>
     );
 }
 
-export function Status({ tone, children }: { tone: 'wait' | 'ok' | 'error'; children: ReactNode }) {
-    const dot = { wait: 'bg-amber-400 animate-pulse', ok: 'bg-emerald-400', error: 'bg-rose-500' }[tone];
+export function PillButton({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
     return (
-        <p className="flex items-center gap-2 text-sm text-slate-300" aria-live="polite">
-            <span className={`size-2 rounded-full ${dot}`} />
+        <button
+            type="button"
+            {...props}
+            className="rounded-full bg-white px-4 py-2.5 font-sans text-sm font-medium text-black transition hover:bg-zinc-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-30"
+        >
             {children}
-        </p>
+        </button>
+    );
+}
+
+export function ProgressDots({ label, done, size }: { label: string; done: number; size: number }) {
+    const value = size ? done / size : 1;
+    const count = 32;
+    return (
+        <div
+            role="progressbar"
+            aria-label={label}
+            aria-valuenow={Math.round(value * 100)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+        >
+            <div className="flex justify-between uppercase">
+                <span className="truncate pr-4 text-zinc-300 normal-case">{label}</span>
+                <span className="text-zinc-300 tabular-nums">{Math.round(value * 100)}%</span>
+            </div>
+            <div className="mt-1.5 flex gap-[3px]">
+                {Array.from({ length: count }, (_, i) => (
+                    <span
+                        key={i}
+                        className="h-3 flex-1 rounded-[1px]"
+                        style={{ background: i / count < value ? '#818cf8' : 'rgb(255 255 255 / 0.06)' }}
+                    />
+                ))}
+            </div>
+        </div>
     );
 }
