@@ -1,145 +1,132 @@
-import { useEffect, useState } from 'react';
-import { formatBytes, rate, receiveFiles, route, sendFile, type Progress, type Route } from '../lib/peer';
+import { useState } from 'react';
+import { formatBytes, rate } from '../lib/peer';
+import type { Received, Session, State } from '../lib/session';
 import { PillButton, ProgressDots, Row, Rows } from './Shell';
 
-type Received = { name: string; size: number; url: string };
-
 /** Both peers get the same panel: the data channel carries files in each direction independently... */
-export function Transfer({
-    pc,
-    channel,
-    room,
-    onActivity,
-}: {
-    pc: RTCPeerConnection;
-    channel: RTCDataChannel;
-    room: string;
-    onActivity: () => void;
-}) {
-    const [via, setVia] = useState<Route>('Unknown');
+export function Transfer({ state, session, room }: { state: State; session: Session | null; room: string }) {
     const [files, setFiles] = useState<File[]>([]);
     const [dragging, setDragging] = useState(false);
-    const [sending, setSending] = useState(false);
-    const [outgoing, setOutgoing] = useState<Progress | null>(null);
-    const [incoming, setIncoming] = useState<Progress | null>(null);
-    const [received, setReceived] = useState<Received[]>([]);
-    const [error, setError] = useState('');
+    const canSend = state.phase === 'linked' || state.phase === 'reconnecting';
 
-    useEffect(() => {
-        route(pc)
-            .then(setVia)
-            .catch(() => setVia('Unknown'));
-        receiveFiles(channel, setIncoming, (file) => {
-            setReceived((r) => [{ name: file.name, size: file.size, url: URL.createObjectURL(file) }, ...r]);
-            onActivity();
-        });
-    }, [pc, channel]);
-
-    useEffect(() => () => received.forEach((f) => URL.revokeObjectURL(f.url)), []);
-
-    async function send() {
-        setSending(true);
-        setError('');
-        try {
-            for (const file of files) await sendFile(channel, file, setOutgoing);
-            setFiles([]);
-            onActivity();
-        } catch (e) {
-            setError((e as Error).message);
-        } finally {
-            setSending(false);
-        }
+    function send() {
+        session?.enqueue(files);
+        setFiles([]);
     }
 
     return (
         <>
-            <label
-                onDragOver={(e) => {
-                    e.preventDefault();
-                    setDragging(true);
-                }}
-                onDragLeave={() => setDragging(false)}
-                onDrop={(e) => {
-                    e.preventDefault();
-                    setDragging(false);
-                    if (!sending) setFiles([...e.dataTransfer.files]);
-                }}
-                className={`flex cursor-pointer flex-col items-center gap-1 rounded-2xl border border-dashed px-6 py-7 text-center transition focus-within:border-white/60 hover:border-white/40 hover:bg-white/[0.03] ${dragging ? 'border-white/60 bg-white/[0.06]' : 'border-white/15'}`}
-            >
-                <span className="font-sans text-4xl font-medium tracking-tight text-zinc-100 tabular-nums">
-                    {String(files.length).padStart(2, '0')}
-                </span>
-                <span className="uppercase">
-                    {files.length ? 'Files ready' : dragging ? 'Drop to add' : 'Choose or drop files'}
-                </span>
-                <input
-                    type="file"
-                    multiple
-                    className="sr-only"
-                    disabled={sending}
-                    onChange={(e) => setFiles([...(e.target.files ?? [])])}
-                />
-            </label>
+            {canSend && (
+                <>
+                    <label
+                        onDragOver={(e) => {
+                            e.preventDefault();
+                            setDragging(true);
+                        }}
+                        onDragLeave={() => setDragging(false)}
+                        onDrop={(e) => {
+                            e.preventDefault();
+                            setDragging(false);
+                            setFiles((f) => [...f, ...e.dataTransfer.files]);
+                        }}
+                        className={`flex cursor-pointer flex-col items-center gap-1 rounded-2xl border border-dashed px-6 py-7 text-center transition focus-within:border-white/60 hover:border-white/40 hover:bg-white/[0.03] ${dragging ? 'border-white/60 bg-white/[0.06]' : 'border-white/15'}`}
+                    >
+                        <span className="font-sans text-4xl font-medium tracking-tight text-zinc-100 tabular-nums">
+                            {String(files.length).padStart(2, '0')}
+                        </span>
+                        <span className="uppercase">
+                            {files.length ? 'Files ready' : dragging ? 'Drop to add' : 'Choose or drop files'}
+                        </span>
+                        <input
+                            type="file"
+                            multiple
+                            className="sr-only"
+                            onChange={(e) => {
+                                setFiles((f) => [...f, ...(e.target.files ?? [])]);
+                                e.target.value = '';
+                            }}
+                        />
+                    </label>
 
-            {files.length > 0 && (
-                <Rows>
-                    {files.map((f) => (
-                        <Row key={f.name + f.size} label={formatBytes(f.size)}>
-                            {f.name}
-                        </Row>
-                    ))}
-                </Rows>
+                    {files.length > 0 && (
+                        <Rows>
+                            {files.map((f, i) => (
+                                <Row key={i} label={formatBytes(f.size)}>
+                                    {f.name}
+                                </Row>
+                            ))}
+                        </Rows>
+                    )}
+
+                    <PillButton disabled={!files.length} onClick={send}>
+                        {files.length ? `Send ${files.length} file${files.length > 1 ? 's' : ''}` : 'Send'}
+                    </PillButton>
+                </>
             )}
 
-            {outgoing && (
+            {state.phase === 'reconnecting' && (
+                <p className="text-center text-[#ff9f1c] uppercase">
+                    Connection lost · reconnecting, transfers will resume
+                </p>
+            )}
+
+            {state.queue.length > 0 && state.outgoing && (
                 <ProgressDots
-                    label={`↑ ${outgoing.name}`}
-                    detail={rate(outgoing)}
-                    done={outgoing.done}
-                    size={outgoing.size}
+                    label={`↑ ${state.outgoing.name}${state.queue.length > 1 ? ` (+${state.queue.length - 1} queued)` : ''}`}
+                    detail={rate(state.outgoing)}
+                    done={state.outgoing.done}
+                    size={state.outgoing.size}
                     color="#818cf8"
                 />
             )}
-            {incoming && incoming.done < incoming.size && (
+            {state.incoming && (
                 <ProgressDots
-                    label={`↓ ${incoming.name}`}
-                    detail={rate(incoming)}
-                    done={incoming.done}
-                    size={incoming.size}
+                    label={`↓ ${state.incoming.name}`}
+                    detail={rate(state.incoming)}
+                    done={state.incoming.done}
+                    size={state.incoming.size}
                     color="#3ddc84"
                 />
             )}
-            {error && <p className="text-[#ff3b3b]">{error}</p>}
-
-            <PillButton disabled={!files.length || sending} onClick={send}>
-                {sending
-                    ? 'Sending…'
-                    : files.length
-                      ? `Send ${files.length} file${files.length > 1 ? 's' : ''}`
-                      : 'Send'}
-            </PillButton>
 
             <Rows>
                 <Row label="Room">{room.slice(0, 8).toUpperCase()}</Row>
-                <Row label="Route">{via}</Row>
+                <Row label="Route">{state.route}</Row>
             </Rows>
 
-            {received.length > 0 && (
+            {state.received.length > 0 && (
                 <ul className="flex flex-col gap-2" aria-label="Received files">
-                    {received.map((file) => (
-                        <li key={file.url}>
-                            <a
-                                href={file.url}
-                                download={file.name}
-                                className="flex cursor-pointer items-center justify-between gap-4 rounded-full border border-white/15 px-4 py-2.5 font-sans text-sm text-zinc-100 transition hover:border-white/40 hover:bg-white/10"
-                            >
-                                <span className="truncate font-medium">↓ {file.name}</span>
-                                <span className="shrink-0 text-xs text-zinc-400">{formatBytes(file.size)} · Save</span>
-                            </a>
-                        </li>
+                    {state.received.map((r) => (
+                        <ReceivedFile key={r.id} received={r} />
                     ))}
                 </ul>
             )}
         </>
+    );
+}
+
+function ReceivedFile({ received: { file, url } }: { received: Received }) {
+    const canShare = typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
+
+    return (
+        <li className="flex items-center gap-2">
+            <a
+                href={url}
+                download={file.name}
+                className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-4 rounded-full border border-white/15 px-4 py-2.5 font-sans text-sm text-zinc-100 transition hover:border-white/40 hover:bg-white/10"
+            >
+                <span className="truncate font-medium">↓ {file.name}</span>
+                <span className="shrink-0 text-xs text-zinc-400">{formatBytes(file.size)} · Save</span>
+            </a>
+            {canShare && (
+                <button
+                    type="button"
+                    onClick={() => navigator.share({ files: [file], title: file.name }).catch(() => {})}
+                    className="cursor-pointer rounded-full bg-white px-4 py-2.5 font-sans text-sm font-medium text-black transition hover:bg-zinc-200"
+                >
+                    Share
+                </button>
+            )}
+        </li>
     );
 }

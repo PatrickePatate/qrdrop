@@ -1,65 +1,29 @@
 import { Head } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
 import { PillButton, Shell } from '../components/Shell';
+import { TAGS, TONES } from '../components/Tags';
 import { Transfer } from '../components/Transfer';
-import { connection, localDescription, putSignal, waitForSignal } from '../lib/peer';
-
-type Link = { pc: RTCPeerConnection; channel: RTCDataChannel };
+import { Verify } from '../components/Verify';
+import { useSession } from '../lib/useSession';
 
 export default function Receive({ room, iceServers }: { room: string; iceServers: RTCIceServer[] }) {
-    const [link, setLink] = useState<Link | null>(null);
-    const [error, setError] = useState('');
-    const [activity, setActivity] = useState(0);
-
-    useEffect(() => {
-        const abort = new AbortController();
-        const pc = connection(iceServers);
-
-        pc.ondatachannel = ({ channel }) => {
-            channel.onopen = () => setLink({ pc, channel });
-            channel.onclose = () => setError('The other device disconnected.');
-        };
-        pc.onconnectionstatechange = () => {
-            if (pc.connectionState === 'failed')
-                setError('Connection failed. The devices may be on networks that block peer-to-peer traffic.');
-        };
-
-        (async () => {
-            await pc.setRemoteDescription({ type: 'offer', sdp: await waitForSignal(room, 'offer', abort.signal) });
-            await putSignal(room, 'answer', await localDescription(pc, await pc.createAnswer()));
-        })().catch((e) => e.name !== 'AbortError' && setError(e.message));
-
-        return () => {
-            abort.abort();
-            pc.close();
-        };
-    }, [room]);
-
-    const tone = error ? 'error' : link ? 'ok' : 'wait';
+    const [state, session] = useSession('answerer', room, iceServers);
 
     return (
         <Shell
             mode="Receive"
-            tone={tone}
-            tag={{ wait: 'Linking', ok: 'Linked', error: 'Signal lost' }[tone]}
-            pulse={`${tone}:${activity}`}
+            tone={TONES[state.phase]}
+            tag={state.phase === 'pairing' ? 'Linking' : TAGS[state.phase]}
+            pulse={`${state.phase}:${state.activity}`}
         >
             <Head title="Receive" />
 
-            {error && <p className="text-[#ff3b3b]">{error}</p>}
-            {link && (
-                <Transfer
-                    pc={link.pc}
-                    channel={link.channel}
-                    room={room}
-                    onActivity={() => setActivity((n) => n + 1)}
-                />
+            {state.phase === 'failed' && <p className="text-[#ff6b6b]">{state.error}</p>}
+            {state.phase === 'pairing' && <p className="py-8 text-center uppercase">Connecting to the other device…</p>}
+            {state.phase === 'verifying' && session && <Verify state={state} session={session} />}
+            {(state.phase === 'linked' || state.phase === 'reconnecting' || state.received.length > 0) && (
+                <Transfer state={state} session={session} room={room} />
             )}
-            {error ? (
-                <PillButton onClick={() => (location.href = '/')}>Send files instead</PillButton>
-            ) : link ? null : (
-                <p className="py-8 text-center uppercase">Connecting to the other device…</p>
-            )}
+            {state.phase === 'failed' && <PillButton onClick={() => (location.href = '/')}>Pair again</PillButton>}
         </Shell>
     );
 }

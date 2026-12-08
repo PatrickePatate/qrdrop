@@ -1,8 +1,6 @@
-const CHUNK = 16 * 1024;
-const FLUSH_BYTES = 64 * 1024 * 1024;
-
-export type Progress = { name: string; size: number; done: number; startedAt: number };
+export type Progress = { name: string; size: number; done: number; base: number; startedAt: number };
 export type Route = 'Local network' | 'Internet · direct' | 'Relay server' | 'Unknown';
+export type Signal = { sdp: string; ip: string | null };
 
 export function newRoomId(): string {
     // randomUUID needs a secure context; phones on the LAN usually reach the app over plain http...
@@ -36,16 +34,34 @@ export async function putSignal(room: string, kind: 'offer' | 'answer', sdp: str
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ sdp }),
     });
+    if (res.status === 409) throw new Error('This link was already used. Scan a fresh code.');
     if (!res.ok) throw new Error(`Could not publish ${kind} (${res.status})`);
 }
 
-export async function waitForSignal(room: string, kind: 'offer' | 'answer', signal: AbortSignal): Promise<string> {
+export async function waitForSignal(room: string, kind: 'offer' | 'answer', signal: AbortSignal): Promise<Signal> {
     while (!signal.aborted) {
-        const res = await fetch(`/api/rooms/${room}/${kind}`, { headers: { Accept: 'application/json' }, signal });
-        if (res.ok) return (await res.json()).sdp;
-        await new Promise((r) => setTimeout(r, 1000));
+        const res = await fetch(`/api/rooms/${room}/${kind}`, {
+            headers: { Accept: 'application/json' },
+            signal,
+        }).catch(() => null);
+        if (res?.ok) return res.json();
+        await new Promise((r) => setTimeout(r, res?.status === 429 ? 5000 : 1000));
     }
     throw new DOMException('Aborted', 'AbortError');
+}
+
+/**
+ * Browsers hide LAN addresses behind random `.local` names that phones often cannot resolve. The server saw the
+ * peer's private address when it posted its signal, so add host candidates with that address on the same port.
+ */
+export function withLanCandidates({ sdp, ip }: Signal): string {
+    if (!ip || !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return sdp;
+    const extra = sdp
+        .split('\r\n')
+        .filter((line) => /^a=candidate:\S+ \d+ udp \d+ \S+\.local \d+ typ host/i.test(line))
+        .map((line) => line.replace(/^(a=candidate:)(\S+)( \d+ udp \d+ )\S+\.local/i, `$1$2lan$3${ip}`));
+    if (!extra.length) return sdp;
+    return sdp.replace(/(a=candidate:[^\r\n]*\r\n)(?![\s\S]*a=candidate:)/, `$1${extra.join('\r\n')}\r\n`);
 }
 
 export async function route(pc: RTCPeerConnection): Promise<Route> {
@@ -65,70 +81,6 @@ export async function route(pc: RTCPeerConnection): Promise<Route> {
     return 'Internet · direct';
 }
 
-export async function sendFile(channel: RTCDataChannel, file: File, onProgress: (p: Progress) => void): Promise<void> {
-    const startedAt = performance.now();
-    channel.bufferedAmountLowThreshold = CHUNK * 16;
-    channel.send(JSON.stringify({ name: file.name, size: file.size, type: file.type }));
-    onProgress({ name: file.name, size: file.size, done: 0, startedAt });
-
-    for (let offset = 0; offset < file.size; offset += CHUNK) {
-        if (channel.readyState !== 'open') throw new Error('The other device disconnected.');
-        if (channel.bufferedAmount > CHUNK * 64) {
-            await new Promise((r) => channel.addEventListener('bufferedamountlow', r, { once: true }));
-        }
-        channel.send(await file.slice(offset, offset + CHUNK).arrayBuffer());
-        onProgress({ name: file.name, size: file.size, done: Math.min(offset + CHUNK, file.size), startedAt });
-    }
-}
-
-export function receiveFiles(
-    channel: RTCDataChannel,
-    onProgress: (p: Progress) => void,
-    onFile: (file: File) => void,
-): void {
-    channel.binaryType = 'arraybuffer';
-    let meta: { name: string; size: number; type: string } | null = null;
-    let parts: BlobPart[] = [];
-    let pending: ArrayBuffer[] = [];
-    let pendingBytes = 0;
-    let done = 0;
-    let startedAt = 0;
-
-    channel.addEventListener('message', ({ data }) => {
-        if (typeof data === 'string') {
-            meta = JSON.parse(data);
-            parts = [];
-            pending = [];
-            pendingBytes = 0;
-            done = 0;
-            startedAt = performance.now();
-            if (meta!.size === 0) finish();
-            return;
-        }
-        if (!meta) return;
-        pending.push(data);
-        pendingBytes += data.byteLength;
-        done += data.byteLength;
-        // Browsers can page large Blobs out to disk, unlike loose ArrayBuffers...
-        if (pendingBytes >= FLUSH_BYTES) flush();
-        onProgress({ name: meta.name, size: meta.size, done, startedAt });
-        if (done >= meta.size) finish();
-    });
-
-    function flush() {
-        parts.push(new Blob(pending));
-        pending = [];
-        pendingBytes = 0;
-    }
-
-    function finish() {
-        flush();
-        onFile(new File(parts, meta!.name, { type: meta!.type }));
-        meta = null;
-        parts = [];
-    }
-}
-
 export function formatBytes(n: number): string {
     const units = ['B', 'KB', 'MB', 'GB'];
     let i = 0;
@@ -141,8 +93,9 @@ export function formatBytes(n: number): string {
 
 export function rate(p: Progress): string {
     const seconds = (performance.now() - p.startedAt) / 1000;
-    if (seconds < 0.3 || !p.done) return '';
-    const perSecond = p.done / seconds;
+    const moved = p.done - p.base;
+    if (seconds < 0.3 || moved <= 0) return p.base ? `resumed at ${formatBytes(p.base)}` : '';
+    const perSecond = moved / seconds;
     const left = Math.ceil((p.size - p.done) / perSecond);
     return `${formatBytes(perSecond)}/s${p.done < p.size ? ` · ${left}s left` : ''}`;
 }

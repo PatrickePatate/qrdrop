@@ -1,13 +1,12 @@
-use std::net::UdpSocket;
-
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use crate::config::services::Turn;
+use crate::support::network::lan_ip;
 
 pub async fn create() -> Page {
-    inertia::render("Send", props! { iceServers => ice_servers(), lanIp => lan_ip() })
+    inertia::render("Send", props! { iceServers => ice_servers(), lanIp => lan_ip().map(|ip| ip.to_string()) })
 }
 
 pub async fn show(Params(room): Params<String>) -> Page {
@@ -24,12 +23,4 @@ fn ice_servers() -> Vec<Value> {
     }
 
     servers
-}
-
-// Connecting a UDP socket sends nothing; it only asks the OS which interface routes outward...
-fn lan_ip() -> Option<String> {
-    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
-    socket.connect("8.8.8.8:80").ok()?;
-
-    Some(socket.local_addr().ok()?.ip().to_string())
 }

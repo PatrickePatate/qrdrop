@@ -11,11 +11,13 @@
         "ssr": "node bootstrap/ssr/app.js",
         "types:check": "tsc --noEmit",
         "check": "vp check",
-        "check:fix": "vp check --fix"
+        "check:fix": "vp check --fix",
+        "test": "vp test run"
     },
     "dependencies": {
         "@inertiajs/react": "^3.8.0",
         "@inertiajs/vite": "^3.8.0",
+        "@noble/hashes": "^2.5.0",
         "@tailwindcss/vite": "^4.3.3",
         "@types/qrcode": "^1.5.6",
         "@types/react": "^19.3.0",
